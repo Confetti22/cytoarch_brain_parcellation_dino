@@ -17,13 +17,12 @@ PROJECT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../"))
 if PROJECT_DIR not in sys.path:
     sys.path.insert(0, PROJECT_DIR)
 
-from lib.utils.test_scene import get_path_map
-from lib.utils.test_scene import load_t1779
+from lib.datasets.load_rois import load_sample_data
 from interactive_svc_single_viewer import NapariSegTool
 
 DOWNSAMPLE = False 
 NAPARI = False 
-SAVE_PARENT = '/home/confetti/data/t1779/scenes_dpt_smooth'
+SAVE_PARENT = './data/dataset1'
 PARENT_RESULTS = SAVE_PARENT +"/results"
 os.makedirs(SAVE_PARENT, exist_ok=True)   
 os.makedirs(PARENT_RESULTS, exist_ok=True)
@@ -31,14 +30,13 @@ os.makedirs(PARENT_RESULTS, exist_ok=True)
 def gennerate_pred_pca(arch_list:Optional[Sequence[str]],keys=None,smooth_params=(16,4,1)):
     # for arch in ['inception_v3','dpt','s_tinyvit','s_tinyvittimm']:
     
-    keys = get_path_map().keys() if keys is None else keys
     arch_list = ['dpt'] if arch_list is None else arch_list
 
     for arch in arch_list:
         for key in keys: 
             print(f"begin processing region: {key}")
             dims=2
-            roi,label,mask,gt= load_t1779(region_key=key, DOWNSAMPLE = DOWNSAMPLE)
+            roi,label,mask,gt= load_sample_data(region_key=key, DOWNSAMPLE = DOWNSAMPLE)
             seg_tool = NapariSegTool(viewer=None, dims=dims, napari=NAPARI, smooth_params=smooth_params)
             seg_tool.roi = roi
             seg_tool.label = label if label is not None else np.zeros(roi.shape,dtype=np.uint8)
@@ -50,12 +48,6 @@ def gennerate_pred_pca(arch_list:Optional[Sequence[str]],keys=None,smooth_params
             # train & eval
             seg_tool.widget_train_eval(epochs=15, batch_size=16, lr=1e-4,
                                         patch_h=1536, patch_w=1536, patch_d=1,tv_denoise_weight=10000)
-
-
-            tif.imwrite(f"{SAVE_PARENT}/{key}_gt.tif", (gt.astype(np.uint8)))
-            tif.imwrite(f"{SAVE_PARENT}/{key}_roi.tif", (seg_tool.roi.astype(np.uint16)))
-            tif.imwrite(f"{SAVE_PARENT}/{key}_label.tif", (seg_tool.label.astype(np.uint8)))
-            tif.imwrite(f"{SAVE_PARENT}/{key}_mask.tif", seg_tool.mask.astype(np.uint8))
 
             tif.imwrite(f"{PARENT_RESULTS}/{key}_{arch}_pca.tif", (seg_tool.pca_feat*255).astype(np.uint8))
             tif.imwrite(f"{PARENT_RESULTS}/{key}_{arch}_pred.tif", seg_tool.pred.astype(np.uint8))
@@ -96,37 +88,18 @@ def _load_row(
 ) -> Dict[str, np.ndarray]:
     if arch_keys is None:
         arch_keys = []
-    #TODO: modify use_cfg_path logic
-    if use_cfg_path:
-        if PATH_MAP is None:
-            PATH_MAP = get_path_map()
-        cfg = PATH_MAP[key]
-        roi = _prep_roi(_load_image(SAVE_PARENT / cfg["roi"]))
-        label = _load_image(PARENT_RESULTS / cfg["label"]) if cfg["label"] else None
-        gt = _load_image(SAVE_PARENT / cfg["gt"])
-        pca_list = []
-        pred_list = []
-        if cfg.get("pca"):
-            pca_list.append(_prep_rgb(_load_image(PARENT_RESULTS / cfg["pca"])))
-        if cfg.get("pca_incep"):
-            pca_list.append(_prep_rgb(_load_image(PARENT_RESULTS / cfg["pca_incep"])))
-        if cfg.get("pred"):
-            pred_list.append(_load_image(PARENT_RESULTS / cfg["pred"]))
-        if cfg.get("pred_incep"):
-            pred_list.append(_load_image(PARENT_RESULTS / cfg["pred_incep"]))
 
-    else:
-        roi = _prep_roi(_load_image(Path(f"{SAVE_PARENT}/{key}_roi.tif")))
-        label = _load_image(Path(f"{SAVE_PARENT}/{key}_label.tif"))
-        gt = _load_image(Path(f"{SAVE_PARENT}/{key}_gt.tif"))
+    roi = _prep_roi(_load_image(Path(f"{SAVE_PARENT}/{key}_roi.tif")))
+    label = _load_image(Path(f"{SAVE_PARENT}/{key}_label.tif"))
+    gt = _load_image(Path(f"{SAVE_PARENT}/{key}_gt.tif"))
 
-        pca_list = []
-        pred_list = []
-        for arch in arch_keys:
-            pca = _prep_rgb(_load_image(Path(f"{PARENT_RESULTS}/{key}_{arch}_pca.tif")))
-            pred = _load_image(Path(f"{PARENT_RESULTS}/{key}_{arch}_pred.tif"))
-            pca_list.append(pca)
-            pred_list.append(pred)
+    pca_list = []
+    pred_list = []
+    for arch in arch_keys:
+        pca = _prep_rgb(_load_image(Path(f"{PARENT_RESULTS}/{key}_{arch}_pca.tif")))
+        pred = _load_image(Path(f"{PARENT_RESULTS}/{key}_{arch}_pred.tif"))
+        pca_list.append(pca)
+        pred_list.append(pred)
 
 
     return {

@@ -20,36 +20,34 @@ Design notes
 - The number of seghead output channels is derived from user label integers.
 - DPT uses a DINOv3 backbone + DPTHead (segdino.py). cmpsd uses conv+mlp + ConvSegHead (seg.py). inception_v3 freezes a pretrained Inception backbone and fuses multi-scale features with a lightweight head.
 
-Dependencies
-------------
-- napari, magicgui, numpy, torch, torchvision (for DINO/DPT utils), scikit-image, zarr (optional)
-- Your project modules: lib.arch.seg(ConvSegHead), segdino.DPTHead, lib.arch.ae/build_encoders, helper.one_dim_statis (optional)
-
 """
 
 
 from __future__ import annotations
 import os
 import sys
+from time import time
+from typing import Optional
+
 import numpy as np
-import tifffile as tif
 import torch
 # setting a short tensor print format for easier debugging
 torch.set_printoptions(edgeitems=1, threshold=10, linewidth=120)
-from typing import Optional
 
 import napari
-from time import time
 from magicgui import magicgui
  
 from lib.arch.segmodel import build_cmpsd, build_dpt, build_and_load_weights_dpt,build_inception_v3, build_seg_head
 from lib.utils.preprocess_img import  pad_to_multiple
-from helper.napari_view_utilis import find_valid_rectangle_bbox_from_shapes 
+from lib.utils.feature_visualization import three_pca_as_rgb_image
+from lib.utils.napari_view_utilis import find_valid_rectangle_bbox_from_shapes 
 from lib.datasets.sparse_label_dataset import SparseLabelSegDataset
 from lib.datasets.sparse_label_feats_dataset import SparseLabelFeatsDataset
-from lib.datasets.load_rois import load_t1779_1,load_t1779_2, load_3d_rm009
+from lib.datasets.load_rois import load_sample_data 
+from lib.arch.segmodel import Modelsegmodel
+from lib.trainers.train_seghead import train_seghead
+from lib.inferencers.tilled_inference2d3d import eval_full_roi   
 
-from confettii.plot_helper import three_pca_as_rgb_image
 # ----------------------------------
 # Project bootstrap (repo root import)
 # ----------------------------------
@@ -57,18 +55,12 @@ DOWN_FACTOR= 1
 NAPARI = True
 PRECOMPUTE_FEAT = False 
 
-PROJECT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if PROJECT_DIR not in sys.path:
-    sys.path.insert(0, PROJECT_DIR)
 
 # ----------------------------------
 # Training/evaluation helpers
 # ----------------------------------
 
 
-from lib.arch.segmodel import Modelsegmodel
-from lib.trainers.train_seghead import train_seghead
-from lib.inferencers.tilled_inference2d3d import eval_full_roi   
 
 class NapariSegTool:
     def __init__(self, viewer: napari.Viewer|None, dims: int = 3, napari: bool = True,smooth_params=(16,4,1)):
@@ -99,7 +91,7 @@ class NapariSegTool:
 
     def _initialize_data(self):
         """Load initial datasets."""
-        roi, label, mask = load_t1779_1(region_key='3_3', three_d = (self.dims==3),down_factor=DOWN_FACTOR)
+        roi, label, mask = load_sample_data(region_key='3_3', three_d = (self.dims==3),down_factor=DOWN_FACTOR)
         
         roi_shape = roi.shape[:self.dims]
         
